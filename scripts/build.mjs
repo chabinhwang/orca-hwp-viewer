@@ -24,9 +24,9 @@ const OPTIONAL = [
   'libheif-js'
 ]
 
-// 일부 HWP는 표의 모든 셀에 본문 폭을 줄 폭으로 저장한다. kordoc 4.25.0의
-// 셀 캐시 무효화 조건을 확장해 이런 셀도 여백·줄바꿈·행 높이를 다시 계산한다.
-// 한 셀의 직속 문단만 검사한다. 중첩 표나 정상적인 짧은 줄은 그대로 둔다.
+// kordoc 4.25.0은 같은 높이가 세 번 반복되면 조판 캐시를 버린다.
+// 셀 폭을 넘는 줄과 같은 문단의 두 줄이 같은 좌표에 저장된 경우도 다시 조판한다.
+// 다단 셀은 단이 바뀔 때 같은 좌표를 쓸 수 있고 같은 높이의 좌우 조각도 정상이다.
 const cellLayout = {
   name: 'kordoc-cell-layout',
   setup(build) {
@@ -39,8 +39,16 @@ const cellLayout = {
       patched = true
       const contents = source.replace(anchor, `${anchor}
       const cellWidth = num(findChildByLocalName(tc, "cellSz"), "width");
-      const lines = findChildByLocalName(q, "linesegarray");
-      if (cellWidth > 0 && lines && elements(lines).some((s) => ln(s) === "lineseg" && num(s, "horzsize") > cellWidth)) return true;`)
+      const cache = findChildByLocalName(q, "linesegarray");
+      const lines = cache ? elements(cache).filter((s) => ln(s) === "lineseg") : [];
+      if (cellWidth > 0 && lines.some((s) => num(s, "horzsize") > cellWidth)) return true;
+      const overlap = lines.some((s, i) => {
+        const prev = lines[i - 1];
+        return i > 0 && num(s, "textpos") > num(prev, "textpos")
+          && num(s, "vertpos") === num(prev, "vertpos")
+          && num(s, "horzpos") === num(prev, "horzpos");
+      });
+      if (overlap && !cellColumns(sub)) return true;`)
       return { contents, loader: 'js' }
     })
     build.onEnd(() => {

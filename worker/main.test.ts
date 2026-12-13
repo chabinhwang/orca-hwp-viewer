@@ -59,27 +59,38 @@ test('HWPX를 쪽 SVG로 렌더하고 나눠 돌려준다', async () => {
   assert.ok(svg.includes('뷰어'))
 })
 
-test('셀보다 넓은 줄은 셀 안에 다시 배치하고 정상적인 좁은 줄은 유지한다', async () => {
+async function tablePositions() {
   const bytes = readFileSync(join(ROOT, 'test', 'fixtures', 'generated', 'table-layout.hwpx'))
   const { mounted, result } = await render(bytes, 'hwpx')
-  assert.ok(result.ok, result.ok ? '' : result.error)
-  if (!result.ok) return
+  if (!result.ok) throw new Error(result.error)
   const { svg } = await readPage(mounted, result.docId, result.pages[0].page)
   const positions = new Map<string, { x: number; y: number }>()
   for (const [, x, y, text] of svg.matchAll(/<text x="([^"]+)" y="([^"]+)"[^>]*>([^<]+)<\/text>/g)) {
     positions.set(text, { x: Number(x), y: Number(y) })
   }
-  const position = (label: string) => {
-    const point = positions.get(label)
+  return (label: string | RegExp) => {
+    const point = typeof label === 'string' ? positions.get(label) : [...positions].find(([text]) => label.test(text))?.[1]
     if (!point) throw new Error(`표 텍스트 누락: ${label}`)
     return point
   }
+}
+
+test('셀보다 넓은 줄은 셀 안에 다시 배치하고 정상적인 좁은 줄은 유지한다', async () => {
+  const position = await tablePositions()
   const center = position('기준').x
   assert.equal(position('항목').x, center)
   assert.equal(position('첫줄').x, center)
   assert.equal(position('둘째').x, center)
   assert.ok(position('둘째').y > position('첫줄').y)
   assert.ok(position('보존').x < center)
+})
+
+test('셀 문단의 두 줄이 같은 위치에 겹치면 다시 배치하고 좌우·상하로 나뉜 줄은 유지한다', async () => {
+  const position = await tablePositions()
+  assert.ok(position(/바랍니다\.$/).y > position(/^함께 일하는/).y, '질문의 끝이 첫 줄과 겹침')
+  assert.equal(position('좌').y, position('우').y)
+  assert.ok(position('좌').x < position('우').x)
+  assert.ok(position('위').y < position('아래').y)
 })
 
 test('작은 max로 요청하면 쪽 SVG를 여러 조각으로 나눠 준다', async () => {

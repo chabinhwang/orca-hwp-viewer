@@ -31,19 +31,27 @@ const markdown = [
 
 const lockedMarkdown = ['# 암호 문서 테스트', '', `비밀번호는 ${ENCRYPTED_PASSWORD} 입니다.`].join('\n')
 
-/** HWP와 HWPX가 공유하는 표 조판 경로를 검사한다. 첫 열의 같은 너비 셀에
- *  캐시 없음, 셀보다 넓은 한 줄과 두 줄, 정상적인 좁은 줄을 차례로 넣는다. */
+/** HWP와 HWPX가 공유하는 표 조판 경로를 검사한다. 첫 열은 줄 폭을,
+ *  두 번째 열은 한 문단 안에서 줄 시작 위치가 겹치는 경우를 재현한다. */
 async function tableLayoutFixture() {
-  const table = ['| 기준 | 오른쪽 본문 |', '|---|---|', '| 항목 | 오른쪽 본문 |', '| 첫줄 | 오른쪽 본문 |', '| 보존 | 오른쪽 본문 |']
+  const table = ['| 기준 | 오른쪽 본문 |', '|---|---|', '| 항목 | 질문 |', '| 첫줄 | 좌우 |', '| 보존 | 위아래 |']
   const zip = await JSZip.loadAsync(await markdownToHwpx(table.join('\n')))
   const header = await zip.file('Contents/header.xml').async('string')
   zip.file('Contents/header.xml', header.replace('horizontal="JUSTIFY"', 'horizontal="CENTER"'))
   const section = await zip.file('Contents/section0.xml').async('string')
-  const paragraph = /<hp:p [^>]*><hp:run [^>]*><hp:t>(항목|첫줄|보존)<\/hp:t><\/hp:run><\/hp:p>/g
+  const line = (width, start = 0, x = 0, y = 0) =>
+    `<hp:lineseg textpos="${start}" vertpos="${y}" vertsize="1000" textheight="1000" baseline="850" spacing="600" horzpos="${x}" horzsize="${width}"/>`
+  const paragraph = /<hp:p [^>]*><hp:run [^>]*><hp:t>(항목|첫줄|보존|질문|좌우|위아래)<\/hp:t><\/hp:run><\/hp:p>/g
   zip.file('Contents/section0.xml', section.replace(paragraph, (xml, label) => {
-    const width = label === '보존' ? 6000 : 42520
-    const cache = `<hp:linesegarray><hp:lineseg textpos="0" vertpos="0" vertsize="1000" textheight="1000" baseline="850" spacing="600" horzpos="0" horzsize="${width}"/></hp:linesegarray>`
-    const cached = xml.replace('</hp:p>', `${cache}</hp:p>`)
+    let lines = line(label === '보존' ? 6000 : 42520)
+    if (label === '질문') {
+      const prompt = '함께 일하는 과정에서 어려움을 해결한 경험을 구체적으로 설명해 주시기 '
+      xml = xml.replace(label, prompt + '바랍니다.')
+      lines = line(25000) + line(25000, prompt.length)
+    }
+    if (label === '좌우') lines = line(6000) + line(6000, 1, 12000)
+    if (label === '위아래') lines = line(6000) + line(6000, 1, 0, 1800)
+    const cached = xml.replace('</hp:p>', `<hp:linesegarray>${lines}</hp:linesegarray></hp:p>`)
     return label === '첫줄' ? cached + cached.replace('첫줄', '둘째') : cached
   }))
   return zip.generateAsync({ type: 'nodebuffer' })

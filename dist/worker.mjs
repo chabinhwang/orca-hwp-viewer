@@ -16502,8 +16502,14 @@ function renderSectionToPages(root, geom, ctxBase, doReflow, reflowMode, masters
     }
     else if (paras.some((q) => {
       const cellWidth = num(findChildByLocalName(tc, "cellSz"), "width");
-      const lines = findChildByLocalName(q, "linesegarray");
-      if (cellWidth > 0 && lines && elements(lines).some((s) => ln(s) === "lineseg" && num(s, "horzsize") > cellWidth)) return true;
+      const cache = findChildByLocalName(q, "linesegarray");
+      const lines = cache ? elements(cache).filter((s) => ln(s) === "lineseg") : [];
+      if (cellWidth > 0 && lines.some((s) => num(s, "horzsize") > cellWidth)) return true;
+      const overlap = lines.some((s, i) => {
+        const prev = lines[i - 1];
+        return i > 0 && num(s, "textpos") > num(prev, "textpos") && num(s, "vertpos") === num(prev, "vertpos") && num(s, "horzpos") === num(prev, "horzpos");
+      });
+      if (overlap && !cellColumns(sub)) return true;
       const runs = elements(q).filter((r) => ln(r) === "run");
       if (!runs.length || runs.some((r) => elements(r).some((c) => ln(c) !== "t"))) return false;
       const ch = Math.max(...runs.map((r) => (ctxBase.styles.charPr.get(r.getAttribute("charPrIDRef") ?? "") ?? DEFAULT_CHAR).height));
