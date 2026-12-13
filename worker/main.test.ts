@@ -11,7 +11,7 @@ const SAMPLE = join(ROOT, 'test', 'fixtures', 'generated', 'sample.hwpx')
 // scripts/make-fixtures.mjs가 열기 암호로 잠근 HWPX. 비밀번호도 그 스크립트와 같아야 한다
 const LOCKED = join(ROOT, 'test', 'fixtures', 'generated', 'locked.hwpx')
 const LOCKED_PASSWORD = 'orca-test-1234'
-// HWP 5.x는 만들 방법이 없어 test/fixtures/local/(Git 제외)에 실제 문서가 있을 때만 확인한다
+// 실제 HWP 5.x 문서는 test/fixtures/local/(Git 제외)에 있을 때만 확인한다
 const LOCAL_DIR = join(ROOT, 'test', 'fixtures', 'local')
 const localDocs = existsSync(LOCAL_DIR) ? readdirSync(LOCAL_DIR).filter((name) => /\.hwpx?$/i.test(name)) : []
 
@@ -57,6 +57,29 @@ test('HWPX를 쪽 SVG로 렌더하고 나눠 돌려준다', async () => {
   assert.equal(svg.length, first.length)
   assert.ok(svg.startsWith('<svg'))
   assert.ok(svg.includes('뷰어'))
+})
+
+test('셀보다 넓은 줄은 셀 안에 다시 배치하고 정상적인 좁은 줄은 유지한다', async () => {
+  const bytes = readFileSync(join(ROOT, 'test', 'fixtures', 'generated', 'table-layout.hwpx'))
+  const { mounted, result } = await render(bytes, 'hwpx')
+  assert.ok(result.ok, result.ok ? '' : result.error)
+  if (!result.ok) return
+  const { svg } = await readPage(mounted, result.docId, result.pages[0].page)
+  const positions = new Map<string, { x: number; y: number }>()
+  for (const [, x, y, text] of svg.matchAll(/<text x="([^"]+)" y="([^"]+)"[^>]*>([^<]+)<\/text>/g)) {
+    positions.set(text, { x: Number(x), y: Number(y) })
+  }
+  const position = (label: string) => {
+    const point = positions.get(label)
+    if (!point) throw new Error(`표 텍스트 누락: ${label}`)
+    return point
+  }
+  const center = position('기준').x
+  assert.equal(position('항목').x, center)
+  assert.equal(position('첫줄').x, center)
+  assert.equal(position('둘째').x, center)
+  assert.ok(position('둘째').y > position('첫줄').y)
+  assert.ok(position('보존').x < center)
 })
 
 test('작은 max로 요청하면 쪽 SVG를 여러 조각으로 나눠 준다', async () => {

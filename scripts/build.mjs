@@ -24,6 +24,31 @@ const OPTIONAL = [
   'libheif-js'
 ]
 
+// 일부 HWP는 표의 모든 셀에 본문 폭을 줄 폭으로 저장한다. kordoc 4.25.0의
+// 셀 캐시 무효화 조건을 확장해 이런 셀도 여백·줄바꿈·행 높이를 다시 계산한다.
+// 한 셀의 직속 문단만 검사한다. 중첩 표나 정상적인 짧은 줄은 그대로 둔다.
+const cellLayout = {
+  name: 'kordoc-cell-layout',
+  setup(build) {
+    let patched = false
+    build.onLoad({ filter: /[/\\]kordoc[/\\]dist[/\\].*\.js$/ }, ({ path }) => {
+      const source = readFileSync(path, 'utf8')
+      if (!source.includes('function renderSectionToPages(')) return
+      const anchor = '    else if (paras.some((q) => {'
+      if (patched || source.split(anchor).length !== 2) throw new Error('kordoc 셀 캐시 검사 코드가 변경되었습니다')
+      patched = true
+      const contents = source.replace(anchor, `${anchor}
+      const cellWidth = num(findChildByLocalName(tc, "cellSz"), "width");
+      const lines = findChildByLocalName(q, "linesegarray");
+      if (cellWidth > 0 && lines && elements(lines).some((s) => ln(s) === "lineseg" && num(s, "horzsize") > cellWidth)) return true;`)
+      return { contents, loader: 'js' }
+    })
+    build.onEnd(() => {
+      if (!patched) throw new Error('kordoc 표 렌더러를 찾지 못했습니다. 셀 캐시 보정을 확인하세요.')
+    })
+  }
+}
+
 const result = await build({
   entryPoints: [join(root, 'worker', 'main.ts')],
   bundle: true,
@@ -35,6 +60,7 @@ const result = await build({
   metafile: true,
   legalComments: 'none',
   external: OPTIONAL,
+  plugins: [cellLayout],
   // CJS 의존성(jszip 등)의 require()가 ESM 번들에서도 동작하게 한다
   banner: {
     js: [

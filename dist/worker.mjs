@@ -16501,6 +16501,9 @@ function renderSectionToPages(root, geom, ctxBase, doReflow, reflowMode, masters
       if (lsa) q.removeChild(lsa);
     }
     else if (paras.some((q) => {
+      const cellWidth = num(findChildByLocalName(tc, "cellSz"), "width");
+      const lines = findChildByLocalName(q, "linesegarray");
+      if (cellWidth > 0 && lines && elements(lines).some((s) => ln(s) === "lineseg" && num(s, "horzsize") > cellWidth)) return true;
       const runs = elements(q).filter((r) => ln(r) === "run");
       if (!runs.length || runs.some((r) => elements(r).some((c) => ln(c) !== "t"))) return false;
       const ch = Math.max(...runs.map((r) => (ctxBase.styles.charPr.get(r.getAttribute("charPrIDRef") ?? "") ?? DEFAULT_CHAR).height));

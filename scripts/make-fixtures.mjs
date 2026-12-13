@@ -31,6 +31,24 @@ const markdown = [
 
 const lockedMarkdown = ['# 암호 문서 테스트', '', `비밀번호는 ${ENCRYPTED_PASSWORD} 입니다.`].join('\n')
 
+/** HWP와 HWPX가 공유하는 표 조판 경로를 검사한다. 첫 열의 같은 너비 셀에
+ *  캐시 없음, 셀보다 넓은 한 줄과 두 줄, 정상적인 좁은 줄을 차례로 넣는다. */
+async function tableLayoutFixture() {
+  const table = ['| 기준 | 오른쪽 본문 |', '|---|---|', '| 항목 | 오른쪽 본문 |', '| 첫줄 | 오른쪽 본문 |', '| 보존 | 오른쪽 본문 |']
+  const zip = await JSZip.loadAsync(await markdownToHwpx(table.join('\n')))
+  const header = await zip.file('Contents/header.xml').async('string')
+  zip.file('Contents/header.xml', header.replace('horizontal="JUSTIFY"', 'horizontal="CENTER"'))
+  const section = await zip.file('Contents/section0.xml').async('string')
+  const paragraph = /<hp:p [^>]*><hp:run [^>]*><hp:t>(항목|첫줄|보존)<\/hp:t><\/hp:run><\/hp:p>/g
+  zip.file('Contents/section0.xml', section.replace(paragraph, (xml, label) => {
+    const width = label === '보존' ? 6000 : 42520
+    const cache = `<hp:linesegarray><hp:lineseg textpos="0" vertpos="0" vertsize="1000" textheight="1000" baseline="850" spacing="600" horzpos="0" horzsize="${width}"/></hp:linesegarray>`
+    const cached = xml.replace('</hp:p>', `${cache}</hp:p>`)
+    return label === '첫줄' ? cached + cached.replace('첫줄', '둘째') : cached
+  }))
+  return zip.generateAsync({ type: 'nodebuffer' })
+}
+
 /** 한 파일을 HWPX(ODF 방식) 열기 암호로 잠근다: SHA-256(비밀번호) → PBKDF2 → AES-256-CBC, 본문은 deflate 후 암호화.
  *  kordoc의 decryptHwpxInPlace가 푸는 순서를 거꾸로 따른다. */
 function encryptEntry(path, plain, password) {
@@ -73,6 +91,7 @@ async function lockHwpx(hwpx, password) {
 }
 
 mkdirSync(out, { recursive: true })
+writeFileSync(join(out, 'table-layout.hwpx'), await tableLayoutFixture())
 writeFileSync(join(out, 'sample.hwpx'), Buffer.from(await markdownToHwpx(markdown)))
 console.log('wrote test/fixtures/generated/sample.hwpx')
 writeFileSync(join(out, 'locked.hwpx'), await lockHwpx(Buffer.from(await markdownToHwpx(lockedMarkdown)), ENCRYPTED_PASSWORD))
