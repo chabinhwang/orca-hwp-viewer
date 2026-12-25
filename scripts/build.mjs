@@ -32,8 +32,9 @@ const cellLayout = {
   setup(build) {
     let patched = false
     build.onLoad({ filter: /[/\\]kordoc[/\\]dist[/\\].*\.js$/ }, ({ path }) => {
-      const source = readFileSync(path, 'utf8')
-      if (!source.includes('function renderSectionToPages(')) return
+      // kordoc의 createRequire 별칭은 esbuild가 추적하지 못해 배포 워커에서 cfb가 빠진다.
+      const source = readFileSync(path, 'utf8').replace(/\brequire\d+\("cfb"\)/g, 'require("cfb")')
+      if (!source.includes('function renderSectionToPages(')) return { contents: source, loader: 'js' }
       const anchor = '    else if (paras.some((q) => {'
       if (patched || source.split(anchor).length !== 2) throw new Error('kordoc 셀 캐시 검사 코드가 변경되었습니다')
       patched = true

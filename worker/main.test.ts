@@ -1,5 +1,8 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { assert, mountWorker, test } from 'orca/testing'
 import * as bundle from '../dist/worker.mjs'
 import { MAX_PASSWORD_LENGTH, PAGE_SLICE_CHARS, UPLOAD_CHUNK_CHARS } from '../src/protocol.ts'
@@ -46,6 +49,20 @@ async function readPage(mounted: Mounted, docId: string, page: number, max?: num
 }
 
 const sample = () => new Uint8Array(readFileSync(SAMPLE))
+
+test('개발 의존성 없이 배포 워커를 불러올 수 있다', async () => {
+  // 저장소 안에서는 누락된 의존성을 node_modules에서 찾을 수 있다.
+  const dir = mkdtempSync(join(tmpdir(), 'hwp-viewer-'))
+  try {
+    const file = join(dir, 'worker.mjs')
+    copyFileSync(join(ROOT, 'dist', 'worker.mjs'), file)
+    assert.throws(() => createRequire(file).resolve('cfb'), /Cannot find module 'cfb'/)
+    const worker = await import(pathToFileURL(file).href)
+    assert.equal(typeof worker.default, 'function')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test('HWPX를 쪽 SVG로 렌더하고 나눠 돌려준다', async () => {
   const { mounted, result } = await render(sample(), 'hwpx')
